@@ -3,6 +3,8 @@ require 'csv'
 class Project < ApplicationRecord
   include EcosystemApiClient
 
+  INTERNAL_AUTHOR_ASSOCIATIONS = %w[OWNER MEMBER].freeze
+
   def self.sortable_columns
     {
       'projects.updated_at' => 'projects.updated_at',
@@ -1378,13 +1380,24 @@ class Project < ApplicationRecord
     package_urls.to_a
   end
 
-  def issue_associations
-    return [] unless issues_stats.present?
-    (issues_stats['issue_author_associations_count'].keys + issues_stats['pull_request_author_associations_count'].keys).uniq
+  def external_users?
+    return false unless issues_stats.present?
+
+    external_human_activity?('issue') || external_human_activity?('pull_request')
   end
 
-  def external_users?
-    issue_associations.any?{|a| a.to_s != 'OWNER' && a.to_s != 'MEMBER' }
+  def external_human_activity?(kind)
+    # Only aggregate counts are available, so subtracting all bot activity is conservative.
+    external_count = external_author_association_count(issues_stats["#{kind}_author_associations_count"])
+    bot_count = issues_stats["bot_#{kind}s_count"].to_i
+
+    external_count > bot_count
+  end
+
+  def external_author_association_count(counts)
+    counts.to_h.sum do |association, count|
+      INTERNAL_AUTHOR_ASSOCIATIONS.include?(association.to_s) ? 0 : count.to_i
+    end
   end
 
   def repository_license

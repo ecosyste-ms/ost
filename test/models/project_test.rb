@@ -481,4 +481,60 @@ class ProjectTest < ActiveSupport::TestCase
     assert_equal 'Version 1', release.name
     assert_equal project.id, release.project_id
   end
+
+  test "external_users? is false when external activity is only bots" do
+    project = Project.new(
+      url: 'https://github.com/test/bot-only-external-users',
+      issues_stats: {
+        'issue_author_associations_count' => { 'NONE' => 1 },
+        'pull_request_author_associations_count' => { 'NONE' => 1 },
+        'bot_issues_count' => 1,
+        'bot_pull_requests_count' => 1
+      }
+    )
+
+    refute project.external_users?
+  end
+
+  test "external_users? is true when external issues include a human" do
+    project = Project.new(
+      url: 'https://github.com/test/human-external-issue',
+      issues_stats: {
+        'issue_author_associations_count' => { 'NONE' => 2 },
+        'pull_request_author_associations_count' => {},
+        'bot_issues_count' => 1,
+        'bot_pull_requests_count' => 0
+      }
+    )
+
+    assert project.external_users?
+  end
+
+  test "external_users? is true when external pull requests include a human" do
+    project = Project.new(
+      url: 'https://github.com/test/human-external-pull-request',
+      issues_stats: {
+        'issue_author_associations_count' => {},
+        'pull_request_author_associations_count' => { 'CONTRIBUTOR' => 2 },
+        'bot_issues_count' => 0,
+        'bot_pull_requests_count' => 1
+      }
+    )
+
+    assert project.external_users?
+  end
+
+  test "external_users? ignores owner and member associations" do
+    project = Project.new(
+      url: 'https://github.com/test/member-only-activity',
+      issues_stats: {
+        'issue_author_associations_count' => { 'OWNER' => 3, 'MEMBER' => 2 },
+        'pull_request_author_associations_count' => { 'OWNER' => 4 },
+        'bot_issues_count' => 0,
+        'bot_pull_requests_count' => 0
+      }
+    )
+
+    refute project.external_users?
+  end
 end
