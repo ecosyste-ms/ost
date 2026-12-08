@@ -39,7 +39,8 @@ class ReleasesControllerTest < ActionDispatch::IntegrationTest
     get project_releases_path(@project)
 
     assert_response :success
-    assert_select 'h3#package-status a[href="#package-status"]'
+    heading_id = "release-#{@release.id}-package-status"
+    assert_select 'h3[id=?] a[href=?]', heading_id, "##{heading_id}"
     assert_select 'table td del', text: 'old-name'
     assert_select 'table td a[href="https://example.org/guide"]', text: 'https://example.org/guide'
     assert_select 'li input[type="checkbox"][checked]'
@@ -53,6 +54,38 @@ class ReleasesControllerTest < ActionDispatch::IntegrationTest
     get releases_path
     assert_response :success
     assert_includes assigns(:releases), @release
+  end
+
+  test "heading links stay within their release on both indexes" do
+    markdown = <<~MARKDOWN
+      [Jump to changes](#caf%C3%A9-1)
+
+      ### Café
+
+      ### Café
+
+      [Full notes](https://example.org/notes#café)
+      [Outside the notes](#elsewhere)
+    MARKDOWN
+    @release.update!(body: markdown)
+    other = @project.releases.create!(uuid: 'def456', name: 'v2', published_at: Time.current, body: markdown)
+
+    [releases_path, project_releases_path(@project)].each do |path|
+      get path
+      assert_response :success
+
+      [@release, other].each do |release|
+        prefix = "release-#{release.id}-"
+        assert_select "#release_#{release.id}" do
+          ["café", "café-1"].each do |slug|
+            assert_select 'h3[id=?] a.anchor[href=?]', prefix + slug, "##{prefix}#{slug}", count: 1
+          end
+          assert_select 'a[href=?]', "##{prefix}caf%C3%A9-1", text: 'Jump to changes'
+          assert_select 'a[href=?]', 'https://example.org/notes#caf%C3%A9', text: 'Full notes'
+          assert_select 'a[href="#elsewhere"]', text: 'Outside the notes'
+        end
+      end
+    end
   end
 
   test "index returns 404 when page overflows" do
