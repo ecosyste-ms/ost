@@ -1,6 +1,14 @@
 module ApplicationHelper
   include Pagy::Frontend
 
+  MARKDOWN_RENDERER = Commonmarker.new(
+    options: {
+      extension: { table: true, autolink: true, strikethrough: true, tasklist: true, shortcodes: true, header_ids: "" },
+      render: { hardbreaks: true, github_pre_lang: true, escaped_char_spans: true }
+    },
+    plugins: { syntax_highlighter: { theme: "base16-ocean.dark" } }
+  )
+
   def meta_title
     [@meta_title, 'Open Sustainable Technology'].compact.join(' | ')
   end
@@ -41,7 +49,7 @@ module ApplicationHelper
 
   def render_markdown(str)
     return '' unless str.present?
-    Commonmarker.to_html(str)
+    MARKDOWN_RENDERER.to_html(str)
   end
 
   def bootstrap_icon(symbol, options = {})

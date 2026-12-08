@@ -18,6 +18,37 @@ class ReleasesControllerTest < ActionDispatch::IntegrationTest
     )
   end
 
+  test "release notes preserve GitHub Markdown" do
+    markdown = <<~MARKDOWN
+      ### Package status
+
+      | Package | Guide |
+      | --- | --- |
+      | ~~old-name~~ | https://example.org/guide |
+
+      - [x] Published
+
+      First line
+      second line
+
+      ```ruby
+      puts "ready"
+      ```
+    MARKDOWN
+    @release.update!(body: markdown)
+    get project_releases_path(@project)
+
+    assert_response :success
+    assert_select 'h3#package-status a[href="#package-status"]'
+    assert_select 'table td del', text: 'old-name'
+    assert_select 'table td a[href="https://example.org/guide"]', text: 'https://example.org/guide'
+    assert_select 'li input[type="checkbox"][checked]'
+    assert_select 'p', text: /First line/ do
+      assert_select 'br'
+    end
+    assert_select 'pre[lang="ruby"] code span'
+  end
+
   test "index renders releases" do
     get releases_path
     assert_response :success
