@@ -68,8 +68,10 @@ COPY --from=builder $APP_ROOT/tmp/cache/bootsnap $APP_ROOT/tmp/cache/bootsnap
 # Copy precompiled assets from builder
 COPY --from=builder $APP_ROOT/public/assets $APP_ROOT/public/assets
 
-# Create tmp directories for runtime
-RUN mkdir -p tmp/pids tmp/cache tmp/sockets
+RUN adduser -D app \
+ && mkdir -p tmp/pids tmp/cache tmp/sockets log \
+ && chown -R app tmp log db/schema.rb
+USER app
 
 # Startup
 CMD ["bin/docker-start"]
