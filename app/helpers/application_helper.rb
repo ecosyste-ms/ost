@@ -1,6 +1,14 @@
 module ApplicationHelper
   include Pagy::Frontend
 
+  MARKDOWN_RENDERER = Commonmarker.new(
+    options: {
+      extension: { table: true, autolink: true, strikethrough: true, tasklist: true, shortcodes: true, header_ids: "" },
+      render: { hardbreaks: true, github_pre_lang: true, escaped_char_spans: true }
+    },
+    plugins: { syntax_highlighter: { theme: "base16-ocean.dark" } }
+  )
+
   def meta_title
     [@meta_title, 'Open Sustainable Technology'].compact.join(' | ')
   end
@@ -41,7 +49,24 @@ module ApplicationHelper
 
   def render_markdown(str)
     return '' unless str.present?
-    Commonmarker.to_html(str)
+    MARKDOWN_RENDERER.to_html(str)
+  end
+
+  def render_release_notes(release)
+    html = render_markdown(release.body)
+    # Allow for HTML wrappers around nested Markdown nodes.
+    fragment = Nokogiri::HTML5.fragment(html, max_tree_depth: 2 * Commonmarker::Config::OPTIONS[:parse][:max_nesting_depth])
+    headings = fragment.css('h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]')
+    return html if headings.empty?
+
+    prefix = "release-#{release.id}-"
+    heading_ids = headings.map { |heading| heading['id'] }.to_set
+    headings.each { |heading| heading['id'] = prefix + heading['id'] }
+    fragment.css('a[href^="#"]').each do |link|
+      slug = link['href'].delete_prefix('#')
+      link['href'] = "##{prefix}#{slug}" if heading_ids.include?(URI::DEFAULT_PARSER.unescape(slug))
+    end
+    fragment.to_html
   end
 
   def bootstrap_icon(symbol, options = {})
