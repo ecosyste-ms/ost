@@ -214,6 +214,16 @@ class Api::V1::ProjectsControllerTest < ActionDispatch::IntegrationTest
     assert_equal 'Climate Project', actual_response['name']
   end
 
+  test 'lookup does not create a project for a hidden owner' do
+    Owner.create!(login: 'example', hidden: true)
+
+    assert_no_difference 'Project.count' do
+      assert_raises(ActiveRecord::RecordNotFound) do
+        get lookup_api_v1_projects_path(url: 'https://github.com/Example/new-project')
+      end
+    end
+  end
+
   test 'should create new project on lookup if not found' do
     new_url = 'https://github.com/example/new-project'
 

@@ -56,6 +56,7 @@ class Project < ApplicationRecord
   end
 
   validates :url, presence: true, uniqueness: { case_sensitive: false }
+  validate :owner_not_hidden
 
   has_many :votes, dependent: :delete_all
   has_many :issues, dependent: :delete_all
@@ -68,6 +69,17 @@ class Project < ApplicationRecord
 
   scope :language, ->(language) { where("(repository ->> 'language') = ?", language) }
   scope :owner, ->(owner) { where("(repository ->> 'owner') = ?", owner) }
+  scope :for_owner, ->(login) {
+    login = login.to_s.downcase
+    like = sanitize_sql_like(login)
+    where(
+      "lower(repository ->> 'owner') = :login OR lower(url) = :url OR lower(url) LIKE :prefix",
+      login: login,
+      url: "https://github.com/#{login}",
+      prefix: "https://github.com/#{like}/%"
+    )
+  }
+  scope :committer_email, ->(email) { where('commits::text ILIKE ?', "%#{sanitize_sql_like(email.to_s)}%") }
   scope :keyword, ->(keyword) { where("keywords @> ARRAY[?]::varchar[]", keyword) }
   scope :reviewed, -> { where(reviewed: true) }
   scope :unreviewed, -> { where(reviewed: [false, nil]) }
@@ -833,7 +845,30 @@ class Project < ApplicationRecord
     Time.parse(repository['created_at'])
   end
 
+  def owner_login
+    if repository.is_a?(Hash) && repository['owner'].present?
+      host_name = repository.dig('host', 'name')
+      return repository['owner'] if host_name.blank? || host_name.casecmp?('github')
+      return nil
+    end
+
+    uri = URI.parse(repository_url.to_s)
+    return nil unless uri.host.to_s.downcase.delete_prefix('www.') == 'github.com'
+    uri.path.split('/').reject(&:blank?).first
+  rescue URI::InvalidURIError
+    nil
+  end
+
+  def hidden_owner?
+    Owner.hidden_login?(owner_login)
+  end
+
+  def owner_not_hidden
+    errors.add(:url, 'belongs to a hidden owner') if hidden_owner?
+  end
+
   def sync
+    return if hidden_owner?
     check_url
     return unless self.persisted?
     fetch_repository
@@ -1069,10 +1104,42 @@ class Project < ApplicationRecord
     conn = ecosystem_http_client(commits_api_url)
     response = conn.get
     return unless response.success?
-    self.commits = JSON.parse(response.body)
+    self.commits = without_hidden_committers(JSON.parse(response.body))
     self.save
   rescue
     puts "Error fetching commits for #{repository_url}"
+  end
+
+  def without_hidden_committers(data, hidden_emails = Contributor.hidden_emails)
+    return data unless data.is_a?(Hash) && hidden_emails.any?
+    data.transform_values do |value|
+      next value unless value.is_a?(Array)
+      value.reject { |c| c.is_a?(Hash) && hidden_emails.include?(c['email'].to_s.downcase) }
+    end
+  end
+
+  def scrub_hidden_committers(hidden_emails = Contributor.hidden_emails)
+    return false unless commits.is_a?(Hash)
+    scrubbed = without_hidden_committers(commits, hidden_emails)
+    return false if scrubbed == commits
+    update_columns(commits: scrubbed)
+    true
+  end
+
+  def self.committer_emails_for_login(login)
+    login = login.to_s.downcase
+    emails = Set.new
+    where('commits::text ILIKE ?', "%#{sanitize_sql_like(login)}%").find_each do |project|
+      next unless project.commits.is_a?(Hash)
+      project.commits.each_value do |value|
+        next unless value.is_a?(Array)
+        value.each do |c|
+          next unless c.is_a?(Hash) && c['login'].to_s.downcase == login
+          emails << c['email'].to_s.downcase if c['email'].present?
+        end
+      end
+    end
+    emails
   end
 
   def committers_names
@@ -1893,6 +1960,7 @@ class Project < ApplicationRecord
 
       # Skip if somehow a bot got through
       next if c.bot?
+      next if c.hidden?
 
       # Limit topic accumulation to prevent unbounded growth
       # Sanitize keywords to remove null bytes before adding
@@ -1933,7 +2001,7 @@ class Project < ApplicationRecord
   def contributors
     return unless commits.present?
     return unless commits['committers'].present?
-    Contributor.where(email: commits['committers'].map{|c| c['email'] }.uniq)
+    Contributor.visible.where(email: commits['committers'].map{|c| c['email'] }.uniq)
   end
 
   def contributor_topics(limit: 10, minimum: 3)
