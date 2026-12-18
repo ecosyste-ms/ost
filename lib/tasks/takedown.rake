@@ -1,11 +1,14 @@
 namespace :takedown do
-  desc "Hide a user, remove their projects and scrub them from project committer lists. LOGIN=username"
+  desc "Hide a user, remove their projects and issues and scrub them from project committer lists. LOGIN=username"
   task hide_user: :environment do
     login = ENV['LOGIN']
     abort "LOGIN is required" if login.blank?
 
     owner = Owner.hide(login)
     puts "[ost] hidden owner #{owner.login}"
+
+    emails = Contributor.for_login(login).pluck(:email).compact.map(&:downcase).to_set
+    emails.merge(Project.committer_emails_for_login(login))
 
     destroyed = 0
     Project.for_owner(login).find_each do |project|
@@ -15,8 +18,8 @@ namespace :takedown do
     end
     puts "[ost] destroyed #{destroyed} projects for #{login}"
 
-    emails = Contributor.for_login(login).pluck(:email).compact.map(&:downcase).to_set
-    emails.merge(Project.committer_emails_for_login(login))
+    issues = Issue.for_login(login).delete_all
+    puts "[ost] deleted #{issues} issue(s) opened by #{login}"
 
     contributors = 0
     projects = 0
@@ -56,12 +59,14 @@ namespace :takedown do
     end
     hidden = Contributor.hidden.where('lower(email) IN (?)', emails.to_a).count
     visible = Contributor.visible.where('lower(email) IN (?)', emails.to_a).count
-    projects = emails.sum { |e| Project.committer_email(e).count }
+    projects = emails.sum do |e|
+      Project.committer_email(e).count { |p| p.without_hidden_committers(p.commits, Set[e]) != p.commits }
+    end
 
     if login.present?
       owner = Owner.with_login(login).first
       state = owner ? (owner.hidden? ? 'hidden' : 'visible') : 'none'
-      puts "[ost] #{login}: owner=#{state} projects=#{Project.for_owner(login).count}"
+      puts "[ost] #{login}: owner=#{state} projects=#{Project.for_owner(login).count} issues=#{Issue.for_login(login).count}"
     end
     puts "[ost] #{[login, email].compact_blank.join(' ')}: contributors hidden=#{hidden} visible=#{visible} committer_lists=#{projects}"
   end

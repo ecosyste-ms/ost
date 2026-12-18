@@ -10,6 +10,10 @@ class Owner < ApplicationRecord
     hidden.with_login(login).exists?
   end
 
+  def self.hidden_logins
+    hidden.pluck(:login).map(&:downcase).to_set
+  end
+
   def self.hide(login)
     owner = with_login(login).first || create!(login: login.to_s.downcase)
     owner.update!(hidden: true)

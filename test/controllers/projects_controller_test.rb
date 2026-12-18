@@ -77,6 +77,16 @@ class ProjectsControllerTest < ActionDispatch::IntegrationTest
     assert_includes sql, 'ORDER BY vote_count DESC'
   end
 
+  test "lookup does not create a project for a hidden owner" do
+    Owner.create!(login: 'example', hidden: true)
+
+    assert_no_difference 'Project.count' do
+      assert_raises(ActiveRecord::RecordNotFound) do
+        get lookup_projects_path(url: 'https://github.com/Example/new-project')
+      end
+    end
+  end
+
   test "packages renders successfully" do
     pkg_data = [{ 'name' => 'test-pkg', 'ecosystem' => 'pypi', 'downloads' => 1000,
                   'downloads_period' => 'last-month', 'dependent_packages_count' => 5,

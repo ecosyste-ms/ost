@@ -116,6 +116,88 @@ class TakedownRakeTest < ActiveSupport::TestCase
     assert Project.create(url: "https://gitlab.com/target/tool").persisted?
   end
 
+  test "hide_user removes unsynced projects under other GitHub URL forms" do
+    pages = Project.create!(url: "https://target.github.io/tool")
+    http = Project.create!(url: "http://github.com/target/http-tool")
+    www = Project.create!(url: "https://www.github.com/Target/www-tool")
+    similar = Project.create!(url: "https://targets.github.io/tool")
+    ENV["LOGIN"] = "target"
+
+    capture_io { Rake::Task["takedown:hide_user"].execute }
+
+    assert_not Project.exists?(pages.id)
+    assert_not Project.exists?(http.id)
+    assert_not Project.exists?(www.id)
+    assert Project.exists?(similar.id)
+  end
+
+  test "hide_user keeps a project on another host with the same owner login" do
+    gitlab = Project.create!(
+      url: "https://gitlab.com/target/tool",
+      repository: { "owner" => "target", "host" => { "name" => "GitLab" } }
+    )
+    ENV["LOGIN"] = "target"
+
+    capture_io { Rake::Task["takedown:hide_user"].execute }
+
+    assert Project.exists?(gitlab.id)
+  end
+
+  test "hide_user hides addresses that only appear with the login in the owner's own projects" do
+    Project.create!(
+      url: "https://github.com/target/tool",
+      commits: { "committers" => [{ "name" => "Hide Me", "email" => "private@example.com", "login" => "target", "count" => 4 }] }
+    )
+    @other_project.update!(commits: { "committers" => [
+      { "name" => "Hide Me", "email" => "private@example.com", "count" => 1 }
+    ] })
+    ENV["LOGIN"] = "target"
+
+    capture_io { Rake::Task["takedown:hide_user"].execute }
+
+    assert Contributor.find_by(email: "private@example.com").hidden?
+    assert_equal [], @other_project.reload.commits["committers"]
+  end
+
+  test "report counts only exact address matches in committer lists" do
+    @other_project.update!(commits: { "committers" => [
+      { "name" => "Someone Else", "email" => "unhide@example.com", "count" => 1 }
+    ] })
+    ENV["EMAIL"] = "hide@example.com"
+
+    output, = capture_io { Rake::Task["takedown:report"].execute }
+
+    assert_includes output, "committer_lists=1"
+  end
+
+  test "hide_user deletes issues the user opened on other projects" do
+    theirs = Issue.create!(project: @project, number: 1, title: "Theirs", user: "Target")
+    other = Issue.create!(project: @project, number: 2, title: "Other", user: "keeper")
+    ENV["LOGIN"] = "target"
+
+    output, = capture_io { Rake::Task["takedown:hide_user"].execute }
+
+    assert_not Issue.exists?(theirs.id)
+    assert Issue.exists?(other.id)
+    assert_includes output, "[ost] deleted 1 issue(s) opened by target"
+  end
+
+  test "a later issue sync skips issues opened by a hidden user" do
+    Owner.hide("target")
+    list_url = "https://issues.ecosyste.ms/api/v1/hosts/GitHub/repositories/org%2Fsolar/issues"
+    stub_request(:get, "https://issues.ecosyste.ms/api/v1/repositories/lookup?url=https://github.com/org/solar")
+      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { "issues_url" => list_url }.to_json)
+    stub_request(:get, "#{list_url}?per_page=1000&pull_request=false")
+      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: [
+        { "number" => 1, "title" => "Theirs", "user" => "Target" },
+        { "number" => 2, "title" => "Other", "user" => "keeper" }
+      ].to_json)
+
+    @project.sync_issues
+
+    assert_equal ["keeper"], @project.issues.pluck(:user)
+  end
+
   test "a later sync leaves a hidden contributor hidden" do
     ENV["EMAIL"] = "hide@example.com"
     capture_io { Rake::Task["takedown:hide_committer"].execute }

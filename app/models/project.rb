@@ -71,12 +71,12 @@ class Project < ApplicationRecord
   scope :owner, ->(owner) { where("(repository ->> 'owner') = ?", owner) }
   scope :for_owner, ->(login) {
     login = login.to_s.downcase
-    like = sanitize_sql_like(login)
+    escaped = Regexp.escape(login)
     where(
-      "lower(repository ->> 'owner') = :login OR lower(url) = :url OR lower(url) LIKE :prefix",
+      "(lower(repository ->> 'owner') = :login AND lower(coalesce(repository -> 'host' ->> 'name', 'github')) = 'github') OR lower(url) ~ :repo OR lower(url) ~ :pages",
       login: login,
-      url: "https://github.com/#{login}",
-      prefix: "https://github.com/#{like}/%"
+      repo: "^https?://(www\\.)?github\\.com/#{escaped}(/.*)?$",
+      pages: "^https?://#{escaped}\\.github\\.io/.+"
     )
   }
   scope :committer_email, ->(email) { where('commits::text ILIKE ?', "%#{sanitize_sql_like(email.to_s)}%") }
@@ -1751,8 +1751,11 @@ class Project < ApplicationRecord
     # TODO pagination
     # TODO upsert (plus unique index)
 
+    hidden_logins = Owner.hidden_logins
+
     issues_json.each do |issue|
-      i = issues.find_or_create_by(number: issue['number']) 
+      next if hidden_logins.include?(issue['user'].to_s.downcase)
+      i = issues.find_or_create_by(number: issue['number'])
       i.assign_attributes(issue)
       i.save(touch: false)
     end
