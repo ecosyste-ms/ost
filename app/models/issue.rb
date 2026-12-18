@@ -23,6 +23,7 @@ class Issue < ApplicationRecord
   scope :issue, -> { where(pull_request: false) }
 
   scope :user, ->(user) { where(user: user) }
+  scope :for_login, ->(login) { where('lower(issues.user) = ?', login.to_s.downcase) }
   scope :owner, ->(owner) { joins(:repository).where('repositories.owner = ?', owner) }
   scope :maintainers, -> { where(author_association: MAINTAINER_ASSOCIATIONS) }
 

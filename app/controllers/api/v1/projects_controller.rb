@@ -27,6 +27,7 @@ class Api::V1::ProjectsController < Api::V1::ApplicationController
     @project = Project.find_by(url: params[:url].downcase)
     if @project.nil?
       @project = Project.create(url: params[:url].downcase)
+      raise ActiveRecord::RecordNotFound if @project.hidden_owner?
       @project.sync_async
     end
     @project.sync_async if @project.last_synced_at.nil? || @project.last_synced_at < 1.day.ago

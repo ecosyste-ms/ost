@@ -47,6 +47,7 @@ class ProjectsController < ApplicationController
     @project = Project.find_by(url: params[:url].downcase)
     if @project.nil?
       @project = Project.create(url: params[:url].downcase)
+      raise ActiveRecord::RecordNotFound if @project.hidden_owner?
       @project.sync_async
     end
     redirect_to @project

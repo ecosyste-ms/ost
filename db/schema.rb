@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2025_11_12_104535) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_17_164123) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "pg_catalog.plpgsql"
@@ -37,7 +37,9 @@ ActiveRecord::Schema[8.1].define(version: 2025_11_12_104535) do
     t.string "sub_categories", default: [], array: true
     t.string "topics", default: [], array: true
     t.datetime "updated_at", null: false
+    t.boolean "hidden", default: false, null: false
     t.index ["email"], name: "index_contributors_on_email"
+    t.index ["email"], name: "index_contributors_on_hidden_email", where: "hidden"
     t.index ["reviewed_projects_count"], name: "index_contributors_on_reviewed_projects_count"
   end
 
@@ -80,6 +82,14 @@ ActiveRecord::Schema[8.1].define(version: 2025_11_12_104535) do
     t.string "user"
     t.string "uuid"
     t.index ["project_id"], name: "index_issues_on_project_id"
+  end
+
+  create_table "owners", force: :cascade do |t|
+    t.string "login", null: false
+    t.boolean "hidden", default: false, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index "lower((login)::text)", name: "index_owners_on_lower_login", unique: true
   end
 
   create_table "projects", force: :cascade do |t|

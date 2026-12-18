@@ -5,6 +5,6 @@ class ContributorsController < ApplicationController
   end
 
   def show
-    @contributor = Contributor.find(params[:id])
+    @contributor = Contributor.visible.find(params[:id])
   end
 end

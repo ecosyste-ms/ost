@@ -12,7 +12,23 @@ class Contributor < ApplicationRecord
 
   scope :valid_email, -> { where('email like ?', '%@%') }
 
-  scope :display, -> { valid_email.ignored_emails.human.with_reviewed_projects }
+  scope :visible, -> { where(hidden: false) }
+  scope :hidden, -> { where(hidden: true) }
+
+  scope :display, -> { visible.valid_email.ignored_emails.human.with_reviewed_projects }
+
+  # GitHub noreply addresses are stored both whole and cut at the @.
+  scope :for_login, ->(login) {
+    login = login.to_s.downcase
+    like = sanitize_sql_like(login)
+    where(
+      "lower(login) = :login OR lower(profile ->> 'login') = :login OR lower(email) = :noreply OR lower(email) LIKE :numbered OR lower(email) LIKE :cut",
+      login: login,
+      noreply: "#{login}@users.noreply.github.com",
+      numbered: "%+#{like}@users.noreply.github.com",
+      cut: "%+#{like}"
+    )
+  }
 
   scope :with_funding_links, -> { where("LENGTH(profile ->> 'funding_links') > 2") }
 
@@ -39,6 +55,38 @@ class Contributor < ApplicationRecord
 
   def to_s
     name.presence || login.presence || email
+  end
+
+  def self.hidden_emails
+    hidden.pluck(:email).compact.map(&:downcase).to_set
+  end
+
+  # Keeps a hidden row per address so later syncs skip it.
+  def self.hide_email(email)
+    email = email.to_s.downcase
+    rows = where('lower(email) = ?', email).to_a
+    rows << create!(email: email) if rows.empty?
+    rows.each(&:hide!)
+
+    hidden = hidden_emails
+    projects = 0
+    Project.committer_email(email).find_each { |project| projects += 1 if project.scrub_hidden_committers(hidden) }
+    { contributors: rows.length, projects: projects }
+  end
+
+  def hide!
+    update!(
+      hidden: true,
+      name: nil,
+      login: nil,
+      profile: {},
+      topics: [],
+      categories: [],
+      sub_categories: [],
+      reviewed_project_ids: [],
+      reviewed_projects_count: 0,
+      last_synced_at: nil
+    )
   end
 
   def self.bot_email?(email)
