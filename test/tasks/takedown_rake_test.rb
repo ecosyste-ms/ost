@@ -121,10 +121,14 @@ class TakedownRakeTest < ActiveSupport::TestCase
     http = Project.create!(url: "http://github.com/target/http-tool")
     www = Project.create!(url: "https://www.github.com/Target/www-tool")
     similar = Project.create!(url: "https://targets.github.io/tool")
+    site = Project.create!(url: "https://target.github.io")
     ENV["LOGIN"] = "target"
 
     capture_io { Rake::Task["takedown:hide_user"].execute }
 
+    assert_not Project.exists?(site.id)
+    assert_not Project.create(url: "https://target.github.io/").persisted?
+    assert Project.create(url: "https://targets.github.io").persisted?
     assert_not Project.exists?(pages.id)
     assert_not Project.exists?(http.id)
     assert_not Project.exists?(www.id)

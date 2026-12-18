@@ -76,7 +76,7 @@ class Project < ApplicationRecord
       "(lower(repository ->> 'owner') = :login AND lower(coalesce(repository -> 'host' ->> 'name', 'github')) = 'github') OR lower(url) ~ :repo OR lower(url) ~ :pages",
       login: login,
       repo: "^https?://(www\\.)?github\\.com/#{escaped}(/.*)?$",
-      pages: "^https?://#{escaped}\\.github\\.io/.+"
+      pages: "^https?://#{escaped}\\.github\\.io(/.*)?$"
     )
   }
   scope :committer_email, ->(email) { where('commits::text ILIKE ?', "%#{sanitize_sql_like(email.to_s)}%") }
@@ -853,7 +853,9 @@ class Project < ApplicationRecord
     end
 
     uri = URI.parse(repository_url.to_s)
-    return nil unless uri.host.to_s.downcase.delete_prefix('www.') == 'github.com'
+    host = uri.host.to_s.downcase
+    return host.delete_suffix('.github.io') if host.end_with?('.github.io')
+    return nil unless host.delete_prefix('www.') == 'github.com'
     uri.path.split('/').reject(&:blank?).first
   rescue URI::InvalidURIError
     nil
