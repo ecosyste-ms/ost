@@ -1426,7 +1426,7 @@ class Project < ApplicationRecord
         break if p['ecosystem'].blank? || p['name'].blank?
 
         Rails.logger.info "dependent_packages_urls: Fetching page #{page} for #{p['registry']['name']}/#{p['name']}"
-        url = "https://packages.ecosyste.ms/api/v1/registries/#{p['registry']['name']}/packages/#{p['name']}/dependent_packages?per_page=50&page=#{page}"
+        url = "https://packages.ecosyste.ms/api/v1/registries/#{p['registry']['name']}/packages/#{p['name']}/dependent_packages?per_page=50&page=#{page}&compact=true"
         conn = ecosystem_http_client(url)
         response = conn.get
         unless response.success?
