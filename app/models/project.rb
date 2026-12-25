@@ -1440,7 +1440,7 @@ class Project < ApplicationRecord
         end
         Rails.logger.info "dependent_packages_urls: Found #{data.size} dependencies on page #{page} for #{p['registry']['name']}/#{p['name']}"
         data.each do |dep|
-          package_urls << dep['repository_url']
+          package_urls << dep['repository_url'] if dep['repository_url'].present?
         end
       end
     end

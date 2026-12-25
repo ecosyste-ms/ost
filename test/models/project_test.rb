@@ -148,6 +148,22 @@ class ProjectTest < ActiveSupport::TestCase
     )
   end
 
+  test "dependent_packages_urls skips dependents without a repository url" do
+    project = Project.new(packages: [
+      { 'ecosystem' => 'npm', 'name' => 'left-pad', 'registry' => { 'name' => 'npm' } }
+    ])
+    project.stubs(:ecosystem_http_client).returns(
+      stub(get: stub(success?: true, body: [
+        { 'repository_url' => '' },
+        { 'repository_url' => nil },
+        { 'repository_url' => 'https://github.com/acme/one' }
+      ].to_json)),
+      stub(get: stub(success?: true, body: [].to_json))
+    )
+
+    assert_equal ['https://github.com/acme/one'], project.dependent_packages_urls
+  end
+
   test "zenodo_domains returns zenodo domains" do
     project = Project.new
     assert_equal ['zenodo.org', 'www.zenodo.org'], project.zenodo_domains
