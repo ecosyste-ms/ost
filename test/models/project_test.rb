@@ -109,6 +109,61 @@ class ProjectTest < ActiveSupport::TestCase
     assert_equal 0, project.total_dependent_packages
   end
 
+  test "dependent_packages_urls fetches compact pages for each package and deduplicates repository urls" do
+    project = Project.new(packages: [
+      { 'ecosystem' => 'npm', 'name' => 'left-pad', 'registry' => { 'name' => 'npm' } },
+      { 'ecosystem' => 'pypi', 'name' => 'requests', 'registry' => { 'name' => 'pypi' } }
+    ])
+    npm_page_1 = 'https://packages.ecosyste.ms/api/v1/registries/npm/packages/left-pad/dependent_packages?per_page=50&page=1&compact=true'
+    npm_page_2 = 'https://packages.ecosyste.ms/api/v1/registries/npm/packages/left-pad/dependent_packages?per_page=50&page=2&compact=true'
+    pypi_page_1 = 'https://packages.ecosyste.ms/api/v1/registries/pypi/packages/requests/dependent_packages?per_page=50&page=1&compact=true'
+    pypi_page_2 = 'https://packages.ecosyste.ms/api/v1/registries/pypi/packages/requests/dependent_packages?per_page=50&page=2&compact=true'
+
+    project.expects(:ecosystem_http_client).with(npm_page_1).returns(stub(get: stub(
+      success?: true,
+      body: [
+        { 'repository_url' => 'https://github.com/acme/one' },
+        { 'repository_url' => 'https://github.com/acme/two' }
+      ].to_json
+    )))
+    project.expects(:ecosystem_http_client).with(npm_page_2).returns(stub(get: stub(
+      success?: true,
+      body: [].to_json
+    )))
+    project.expects(:ecosystem_http_client).with(pypi_page_1).returns(stub(get: stub(
+      success?: true,
+      body: [
+        { 'repository_url' => 'https://github.com/acme/two' },
+        { 'repository_url' => 'https://github.com/other/three' }
+      ].to_json
+    )))
+    project.expects(:ecosystem_http_client).with(pypi_page_2).returns(stub(get: stub(
+      success?: true,
+      body: [].to_json
+    )))
+
+    assert_equal(
+      ['https://github.com/acme/one', 'https://github.com/acme/two', 'https://github.com/other/three'],
+      project.dependent_packages_urls.sort
+    )
+  end
+
+  test "dependent_packages_urls skips dependents without a repository url" do
+    project = Project.new(packages: [
+      { 'ecosystem' => 'npm', 'name' => 'left-pad', 'registry' => { 'name' => 'npm' } }
+    ])
+    project.stubs(:ecosystem_http_client).returns(
+      stub(get: stub(success?: true, body: [
+        { 'repository_url' => '' },
+        { 'repository_url' => nil },
+        { 'repository_url' => 'https://github.com/acme/one' }
+      ].to_json)),
+      stub(get: stub(success?: true, body: [].to_json))
+    )
+
+    assert_equal ['https://github.com/acme/one'], project.dependent_packages_urls
+  end
+
   test "zenodo_domains returns zenodo domains" do
     project = Project.new
     assert_equal ['zenodo.org', 'www.zenodo.org'], project.zenodo_domains
