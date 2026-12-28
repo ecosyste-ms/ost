@@ -17,13 +17,13 @@ Rails.application.routes.draw do
 
   namespace :api, :defaults => {:format => :json} do
     namespace :v1 do
-      resources :issues do
+      resources :issues, only: [:index] do
         collection do
           get :openclimateaction
           get :climatetriage_counts
         end
       end
-      resources :jobs
+      resources :jobs, only: [:create, :show]
       resources :projects, constraints: { id: /.*/ }, only: [:index, :show] do
         collection do
           get :esd

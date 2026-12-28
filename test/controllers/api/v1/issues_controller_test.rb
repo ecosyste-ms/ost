@@ -148,4 +148,12 @@ class Api::V1::IssuesControllerTest < ActionDispatch::IntegrationTest
     assert_not_nil actual_response
     assert_instance_of Array, actual_response
   end
+
+  test 'has no route for a single issue' do
+    assert_raises(ActionController::RoutingError) { get '/api/v1/issues/1' }
+  end
+
+  test 'has no route for listing jobs' do
+    assert_raises(ActionController::RoutingError) { get '/api/v1/jobs' }
+  end
 end
