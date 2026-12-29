@@ -1,6 +1,20 @@
 require 'test_helper'
 
 class ProjectTest < ActiveSupport::TestCase
+  test "keyword discovery imports active repositories from compact packages" do
+    Project.stubs(:relevant_keywords).returns(["science"])
+    stub_request(:get, "https://packages.ecosyste.ms/api/v1/keywords/science")
+      .with(query: { per_page: "100", sort: "created_at", order: "desc", compact: "true" })
+      .to_return(body: { packages: [
+        { repository_url: "https://github.com/Org/Active", status: nil },
+        { repository_url: "https://github.com/org/removed", status: "removed" },
+        { repository_url: nil, status: nil }
+      ] }.to_json)
+
+    assert_difference("Project.count", 1) { Project.discover_via_keywords }
+    assert Project.exists?(url: "https://github.com/org/active")
+  end
+
   test "github_pages_to_repo_url" do
     project = Project.new
     repo_url = project.github_pages_to_repo_url('https://foo.github.io/bar')
