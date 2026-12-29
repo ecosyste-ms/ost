@@ -1562,7 +1562,7 @@ class Project < ApplicationRecord
   end
 
   def self.import_keyword(keyword)
-    resp = ecosystem_http_get("https://packages.ecosyste.ms/api/v1/keywords/#{ERB::Util.url_encode(keyword)}?per_page=100&sort=created_at&order=desc")
+    resp = ecosystem_http_get("https://packages.ecosyste.ms/api/v1/keywords/#{ERB::Util.url_encode(keyword)}?per_page=100&sort=created_at&order=desc&compact=true")
     if resp.status == 200
       data = JSON.parse(resp.body)
       urls = data['packages'].reject{|p| p['status'].present? }.map{|p| p['repository_url'] }.uniq.reject(&:blank?)
